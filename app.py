@@ -1,111 +1,88 @@
-"""Chạy bằng: python -m streamlit run app.py"""
+"""Streamlit Web Application for Multi-Model Content-Based Movie Recommendation."""
 
-from pathlib import Path
-
-import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src.recommender import get_top_k_recommendations, prepare_embeddings
+from src.config import BENCHMARK_SUMMARY_PATH, MODEL_REGISTRY
+from src.recommender import load_all_matrices, load_movies_catalog, recommend_by_model
+from src.ui_components import inject_custom_css, render_movie_card, render_query_movie_banner
 
 
-BASE_DIR = Path(__file__).resolve().parent
-st.set_page_config(page_title="Gợi ý phim", page_icon="🎬", layout="wide")
+@st.cache_data(show_spinner="Đang nạp danh mục phim...")
+def get_cached_catalog() -> pd.DataFrame:
+    # Nạp và lưu đệm danh mục phim movies_master.csv vào bộ nhớ.
+    return load_movies_catalog()
 
 
-# Tìm file trong thư mục dữ liệu, hoặc ngay cạnh app.py.
-def find_file(filename, folder):
-    for path in (BASE_DIR / folder / filename, BASE_DIR / filename):
-        if path.is_file():
-            return path
-    raise FileNotFoundError(f"Thiếu {filename}. Đặt file trong {folder}/ hoặc cạnh app.py.")
+@st.cache_resource(show_spinner="Đang nạp ma trận vector của 4 mô hình...")
+def get_cached_matrices() -> dict:
+    # Nạp và lưu đệm toàn bộ ma trận nhúng của 4 mô hình vào RAM.
+    return load_all_matrices()
 
 
-# Đọc và chuẩn hóa dữ liệu; file_versions giúp tải lại cache khi file thay đổi.
-@st.cache_resource
-def load_resources(catalog_path, model_files, file_versions):
-    catalog = pd.read_csv(catalog_path)
-    required = {"title", "release_date", "genres_str", "raw_text"}
-    missing = required - set(catalog.columns)
-    if missing:
-        raise ValueError(f"Catalog thiếu cột: {', '.join(sorted(missing))}")
-    if len(catalog) < 6:
-        raise ValueError("Cần ít nhất 6 phim để gợi ý Top 5.")
-    catalog = catalog.fillna("")
-    embeddings = {}
-    for name, path in model_files:
-        matrix = np.load(path, allow_pickle=False)
-        try:
-            embeddings[name] = prepare_embeddings(matrix, len(catalog))
-        except ValueError as error:
-            raise ValueError(f"{name}: {error}") from error
-    return catalog, embeddings
+def render_sidebar(df: pd.DataFrame, available_models: list[str]) -> tuple[int, str, int]:
+    # Hiển thị thanh điều khiển bên trái để tìm phim, chọn mô hình và số lượng gợi ý.
+    with st.sidebar:
+        st.header("🎛️ Điều khiển hệ thống")
+        keyword = st.text_input("Tìm kiếm theo tên phim", placeholder="Ví dụ: Jumanji, Toy Story...")
+        filtered_df = df[df["display_label"].str.contains(keyword, case=False, na=False)] if keyword.strip() else df
+
+        if filtered_df.empty:
+            st.warning("Không tìm thấy phim phù hợp, đang hiển thị toàn bộ danh mục.")
+            filtered_df = df
+
+        selected_idx = st.selectbox(
+            f"Chọn phim ({len(filtered_df):,} phim)",
+            options=filtered_df.index.tolist(),
+            format_func=lambda idx: df.loc[idx, "display_label"],
+        )
+
+        selected_model = st.selectbox(
+            "Mô hình biểu diễn văn bản",
+            options=available_models,
+            format_func=lambda m: MODEL_REGISTRY[m]["label"],
+        )
+        top_n = st.slider("Số phim gợi ý (Top N)", min_value=3, max_value=10, value=5)
+        st.info(MODEL_REGISTRY[selected_model]["description"])
+
+    return int(selected_idx), selected_model, int(top_n)
 
 
-# Tách chuỗi thể loại của một phim thành tập hợp để tìm thể loại trùng nhau.
-def genres(row):
-    return {item.strip() for item in str(row["genres_str"]).split("|") if item.strip()}
+def main() -> None:
+    # Khởi chạy giao diện chính của ứng dụng gợi ý phim dựa trên nội dung.
+    st.set_page_config(
+        page_title="MovieLens Content-Based Recommender",
+        page_icon="🎬",
+        layout="wide",
+    )
+    inject_custom_css()
+
+    st.title("🎬 Hệ thống Gợi ý Phim Dựa trên Nội dung (4 Thế hệ NLP)")
+    st.caption("Đối chiếu TF-IDF, Doc2Vec, Bi-LSTM và LLM Embedding trên tập dữ liệu MovieLens.")
+
+    df = get_cached_catalog()
+    matrices = get_cached_matrices()
+    available_models = list(matrices.keys())
+
+    if not available_models:
+        st.error("Chưa tìm thấy ma trận vector nào trong thư mục `embeddings/`.")
+        st.stop()
+
+    selected_idx, selected_model, top_n = render_sidebar(df, available_models)
+    render_query_movie_banner(df.iloc[selected_idx])
+
+    recs_df, latency_ms = recommend_by_model(
+        movie_index=selected_idx,
+        df=df,
+        matrices=matrices,
+        model_name=selected_model,
+        top_n=top_n,
+    )
+    st.subheader(f"Top {top_n} gợi ý từ {MODEL_REGISTRY[selected_model]['label']}")
+    st.caption(f"Thời gian truy vấn: **{latency_ms:.3f} ms** | Khớp thể loại: **{int(recs_df['is_genre_match'].sum())}/{top_n} phim**")
+    for _, row in recs_df.iterrows():
+        render_movie_card(row, compact=False)
 
 
-# Tạo tên hiển thị trong ô chọn phim, phân biệt các phim trùng tên.
-def movie_label(index):
-    row = catalog.iloc[index]
-    year = str(row["release_date"])[:4] or "Chưa rõ năm"
-    # Chỉ số giúp phân biệt cả những phim trùng tên và năm phát hành.
-    return f"{row['title']} ({year}) · #{index}"
-
-
-st.title("🎬 Gợi ý phim theo nội dung tóm tắt")
-st.write("Tìm Top 5 phim tương đồng và so sánh TF-IDF với Sentence-BERT.")
-
-try:
-    catalog_path = find_file("movies_catalog.csv", "data")
-    tfidf_path = find_file("tfidf_embeddings.npy", "embeddings")
-    try:
-        sbert_path = find_file("sbert_embeddings.npy", "embeddings")
-    except FileNotFoundError:
-        # Chấp nhận cả tên số ít từ notebook của nhóm.
-        sbert_path = find_file("sbert_embedding.npy", "embeddings")
-    model_files = (("TF-IDF", tfidf_path), ("Sentence-BERT", sbert_path))
-    paths = (catalog_path, tfidf_path, sbert_path)
-    file_versions = tuple((path.stat().st_mtime_ns, path.stat().st_size) for path in paths)
-    catalog, embeddings = load_resources(catalog_path, model_files, file_versions)
-except (OSError, ValueError, KeyError) as error:
-    st.error(str(error))
-    st.info("Cần movies_catalog.csv, tfidf_embeddings.npy và sbert_embeddings.npy từ nhóm.")
-    st.stop()
-
-with st.sidebar:
-    st.header("Chọn phim")
-    query_idx = st.selectbox("Tìm phim theo tên", range(len(catalog)), format_func=movie_label)
-    mode = st.radio("Mô hình", ["So sánh cả hai", *embeddings])
-    submitted = st.button("Gợi ý Top 5", type="primary")
-
-query = catalog.iloc[query_idx]
-query_genres = genres(query)
-with st.expander("Thông tin phim đang chọn", expanded=True):
-    st.subheader(str(query["title"]))
-    st.write(f"Năm: {str(query['release_date'])[:4] or 'Chưa rõ'}")
-    st.write("Thể loại: " + (", ".join(sorted(query_genres)) or "Chưa có"))
-    st.write(str(query["raw_text"]))
-
-if submitted:
-    selected_models = list(embeddings) if mode == "So sánh cả hai" else [mode]
-    for column, name in zip(st.columns(len(selected_models)), selected_models):
-        with column:
-            matrix = embeddings[name]
-            indices, scores, latency = get_top_k_recommendations(query_idx, matrix)
-            st.subheader(name)
-            st.caption(f"Truy xuất: {latency:.2f} ms | Vector: {matrix.shape[1]} chiều")
-            for rank, (index, score) in enumerate(zip(indices, scores), start=1):
-                row = catalog.iloc[int(index)]
-                matched = query_genres & genres(row)
-                with st.container(border=True):
-                    st.markdown(f"**#{rank}. {row['title']} ({str(row['release_date'])[:4]})**")
-                    st.write(f"Cosine Similarity: {score:.4f}")
-                    st.write("Thể loại: " + ", ".join(sorted(genres(row))))
-                    if matched:
-                        st.success("Trùng thể loại: " + ", ".join(sorted(matched)))
-                    st.caption(str(row["raw_text"])[:300] + ("…" if len(str(row["raw_text"])) > 300 else ""))
-else:
-    st.info("Chọn phim và mô hình, sau đó bấm Gợi ý Top 5.")
+if __name__ == "__main__":
+    main()
