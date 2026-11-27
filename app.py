@@ -12,6 +12,7 @@ from src.recommender import (
 )
 from src.ui_components import (
     inject_custom_css,
+    render_benchmark_charts,
     render_movie_card,
     render_query_movie_banner,
 )
@@ -27,6 +28,14 @@ def get_cached_catalog() -> pd.DataFrame:
 def get_cached_matrices() -> dict:
     # Nạp và lưu đệm toàn bộ ma trận nhúng của 4 mô hình vào RAM.
     return load_all_matrices()
+
+
+@st.cache_data(show_spinner="Đang nạp bảng tổng hợp thực nghiệm...")
+def get_cached_benchmark() -> pd.DataFrame | None:
+    # Nạp tệp benchmark_all_4models.csv phục vụ hiển thị Dashboard đối chiếu.
+    if not BENCHMARK_SUMMARY_PATH.exists():
+        return None
+    return pd.read_csv(BENCHMARK_SUMMARY_PATH)
 
 
 def render_sidebar(df: pd.DataFrame, available_models: list[str]) -> tuple[int, str, int]:
@@ -123,6 +132,56 @@ def render_side_by_side_tab(
                 render_movie_card(row, compact=True)
 
 
+def render_benchmark_tab(bench_df: pd.DataFrame | None) -> None:
+    # Hiển thị Tab 3: Bảng tổng hợp thực nghiệm và biểu đồ đối chiếu 4 mô hình trên tập Test.
+    if bench_df is None or bench_df.empty:
+        st.warning(f"Chưa tìm thấy tệp benchmark tại `{BENCHMARK_SUMMARY_PATH}`.")
+        return
+
+    st.subheader("📊 Bảng tổng hợp Thực nghiệm trên tập Test (915 phim)")
+    display_cols = [
+        "model",
+        "embedding_dim",
+        "precision_at_5_mean",
+        "recall_at_5_mean",
+        "ndcg_at_5_mean",
+        "mean_jaccard_at_5",
+        "latency_mean_ms",
+        "latency_p95_ms",
+        "offline_indexing_ms",
+    ]
+    available_cols = [c for c in display_cols if c in bench_df.columns]
+    styled_df = bench_df[available_cols].rename(
+        columns={
+            "model": "Mô hình",
+            "embedding_dim": "Số chiều",
+            "precision_at_5_mean": "Precision@5",
+            "recall_at_5_mean": "Recall@5",
+            "ndcg_at_5_mean": "NDCG@5",
+            "mean_jaccard_at_5": "Jaccard@5",
+            "latency_mean_ms": "Latency TB (ms)",
+            "latency_p95_ms": "Latency P95 (ms)",
+            "offline_indexing_ms": "Offline Time (ms)",
+        }
+    )
+    st.dataframe(
+        styled_df.style.format(
+            {
+                "Precision@5": "{:.4f}",
+                "Recall@5": "{:.5f}",
+                "NDCG@5": "{:.4f}",
+                "Jaccard@5": "{:.4f}",
+                "Latency TB (ms)": "{:.3f}",
+                "Latency P95 (ms)": "{:.3f}",
+                "Offline Time (ms)": "{:,.1f}",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+    render_benchmark_charts(bench_df)
+
+
 def main() -> None:
     # Khởi chạy giao diện chính của ứng dụng gợi ý phim dựa trên nội dung.
     st.set_page_config(
@@ -146,16 +205,19 @@ def main() -> None:
     selected_idx, selected_model, top_n = render_sidebar(df, available_models)
     render_query_movie_banner(df.iloc[selected_idx])
 
-    tab1, tab2 = st.tabs(
+    tab1, tab2, tab3 = st.tabs(
         [
             "🔍 Gợi ý Đơn lẻ (Single Model)",
             "⚖️ Đối chiếu Song song (4 Mô hình)",
+            "📊 Bảng tổng hợp Thực nghiệm (Benchmark)",
         ]
     )
     with tab1:
         render_single_model_tab(selected_idx, df, matrices, selected_model, top_n)
     with tab2:
         render_side_by_side_tab(selected_idx, df, matrices, top_n)
+    with tab3:
+        render_benchmark_tab(get_cached_benchmark())
 
 
 if __name__ == "__main__":
