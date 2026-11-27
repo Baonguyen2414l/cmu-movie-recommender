@@ -1,100 +1,77 @@
-# 🎬 Hệ Thống Gợi Ý Phim Dựa Trên Nội Dung Tóm Tắt (Content-Based Movie Recommendation)
+# Hệ thống Gợi ý Phim Dựa trên Nội dung (4 Thế hệ NLP)
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-Deep%20Learning-EE4C2C?logo=pytorch&logoColor=white)
-![HuggingFace](https://img.shields.io/badge/Sentence%20Transformers-all--MiniLM--L6--v2-FFD21E?logo=huggingface&logoColor=black)
-![Gensim](https://img.shields.io/badge/Gensim-Doc2Vec-success)
-![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-TF--IDF-F7931E?logo=scikit-learn&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-Web%20Demo-FF4B4B?logo=streamlit&logoColor=white)
-
-> **Đồ án môn học:** Phân tích nội dung tóm tắt phim để gợi ý **Top 5 phim tương đồng** với phim người dùng chọn, đồng thời đánh giá và so sánh chất lượng gợi ý cũng như thời gian xử lý giữa 4 phương pháp biểu diễn văn bản từ truyền thống đến hiện đại.
-Link mô tả đồ án word:https://docs.google.com/document/d/1pzEL7sKUjEBS_7Xv4S2NCTLpbNPovbbQYAVRzs3Jnek/edit?usp=sharing
-> 
----
-
-## 📌 1. Giới thiệu bài toán
-Hệ thống tập trung giải quyết bài toán **Gợi ý dựa trên nội dung (Content-Based Filtering)** thông qua văn bản tóm tắt cốt truyện phim (Plot Summary).
-* **Đầu vào:** Một bộ phim bất kỳ do người dùng chọn.
-* **Xử lý:** Biểu diễn nội dung tóm tắt phim thành các vector đặc trưng và tính độ tương đồng **Cosine Similarity** trên toàn bộ kho phim.
-* **Đầu ra:** Danh sách **Top 5 bộ phim có nội dung gần nhất** (loại trừ phim đầu vào), kèm theo điểm tương đồng, thông tin thể loại và thời gian truy xuất thực tế.
+Ứng dụng Web Demo bằng **Streamlit** phục vụ đồ án môn Khai phá Dữ liệu (*Data Mining*): **Xây dựng hệ thống gợi ý phim dựa trên nội dung và thực nghiệm đối chiếu 4 phương pháp biểu diễn văn bản (`TF-IDF`, `Doc2Vec`, `Bi-LSTM`, `LLM Embedding`)** trên tập dữ liệu MovieLens kết hợp tóm tắt cốt truyện TMDb/IMDb.
 
 ---
 
-## 🧠 2. Các thuật toán và Mô hình so sánh
-
-Dự án thực nghiệm và đối chiếu 4 phương pháp biểu diễn văn bản thuộc các trường phái khác nhau:
-
-| STT | Phương pháp | Trường phái | Cách thức hoạt động trong dự án |
-| :-: | :--- | :--- | :--- |
-| **1** | **TF-IDF** | Thống kê từ vựng (Lexical Baseline) | Biểu diễn văn bản dựa trên tần suất từ và cụm từ (`ngram_range=(1,2)`), dùng làm phương pháp cơ sở để đối chiếu. |
-| **2** | **Doc2Vec**<br>*(Le & Mikolov, 2014)* | Học biểu diễn không giám sát | Học trực tiếp vector cấp độ văn bản (Paragraph Vector) từ tập dữ liệu huấn luyện để nắm bắt ngữ cảnh tổng thể của đoạn tóm tắt. |
-| **3** | **TextCNN**<br>*(Kim, 2014)* | Deep Learning có giám sát (PyTorch) | Huấn luyện mạng CNN 1 chiều (`kernel_size = 3, 4, 5`) cho bài toán dự đoán thể loại đa nhãn (Multi-label), sau đó trích xuất vector đặc trưng trước tầng phân loại để gợi ý phim. |
-| **4** | **Sentence Transformer**<br>*(`all-MiniLM-L6-v2`)* | Pre-trained Language Model | Sử dụng mô hình ngôn ngữ tiền huấn luyện tạo vector ngữ nghĩa sâu (384 chiều) cho nội dung tóm tắt phim. |
-
----
-
-## 📊 3. Tập dữ liệu & Quy trình tiền xử lý:
-
-* **Nguồn dữ liệu:** **CMU Movie Summary Corpus** (Đại học Carnegie Mellon) gồm tóm tắt cốt truyện từ Wikipedia (`plot_summaries.txt`) và thông tin siêu dữ liệu từ Freebase (`movie.metadata.tsv`).
-  * 🔗 [Trang công bố tập dữ liệu](https://www.cs.cmu.edu/~ark/personas/) | [Link tải trực tiếp (.tar.gz)](https://www.cs.cmu.edu/~ark/personas/data/MovieSummaries.tar.gz)
-* **Quy trình xử lý chuẩn (Chống rò rỉ dữ liệu - Data Leakage):**
-  1. Ghép dữ liệu theo `movie_id`, loại bỏ dữ liệu thiếu, trùng lặp và các bản tóm tắt quá ngắn/dài.
-  2. Khảo sát phân bố và lọc giữ lại **Top 15 thể loại phổ biến** cùng **5.000 – 10.000 phim hợp lệ**.
-  3. Làm sạch văn bản (**không** đưa nhãn thể loại vào văn bản đầu vào).
-  4. Chia tập dữ liệu theo tỷ lệ **70% Train – 15% Validation – 15% Test** bằng kỹ thuật phân tầng đa nhãn (`MultilabelStratifiedShuffleSplit`).
-  5. **Chỉ học tham số mô hình trên tập Train (70%)**, sau đó trích xuất vector để tính độ tương đồng Cosine.
-
----
-
-## 📏 4. Độ đo đánh giá hiệu suất (Evaluation Metrics)
-
-Các phương pháp được đánh giá công bằng trên các phim truy vấn thuộc tập **Test (15%)** với cùng một tập ứng viên (Candidate Pool):
-* **Quy ước phim liên quan (Relevance):** Phim gợi ý được tính là liên quan ($r_i = 1$) nếu có **chung ít nhất 1 thể loại** với phim truy vấn trong tập thể loại đã chọn.
-* **Các chỉ số đo lường ở Top 5:**
-  * `Precision@5`: Tỷ lệ phim liên quan trong 5 phim được gợi ý.
-  * `Recall@5`: Tỷ lệ phim liên quan tìm được so với toàn bộ phim liên quan trong kho.
-  * `NDCG@5` *(Normalized Discounted Cumulative Gain)*: Đánh giá chất lượng thứ bậc xếp hạng của danh sách Top 5.
-  * `Latency (ms)`: Thời gian xử lý và truy xuất kết quả gợi ý.
-
----
-
-## 🗂️ 5. Cấu trúc  gợi í thư mục dự án
+## 1. Cấu trúc thư mục tích hợp
 
 ```text
 cmu-movie-recommender/
-│
-├── notebooks/                        # Sổ tay thực nghiệm trên Google Colab
-│   ├── 01_eda_and_preprocess.ipynb   # Bước 1: Khảo sát EDA, làm sạch & chia tập dữ liệu
-│   ├── 02_tfidf_and_doc2vec.ipynb    # Bước 2A: Huấn luyện và trích xuất vector TF-IDF, Doc2Vec
-│   ├── 03_textcnn_and_sbert.ipynb    # Bước 2B: Huấn luyện TextCNN và trích xuất Sentence-BERT
-│   └── 04_evaluation.ipynb           # Bước 3: Chấm điểm Precision@5, Recall@5, NDCG@5 & Vẽ biểu đồ
-│
-├── src/                              # Các module xử lý dùng chung cho hệ thống
-│   ├── evaluate.py                   # Các hàm tính độ đo đánh giá
-│   └── recommender.py                # Engine truy xuất Top 5 phim bằng Cosine Similarity
-│
-├── data/                             # (Đã ẩn qua .gitignore - Lưu trên Google Drive nhóm)
-├── embeddings/                       # (Chứa các file ma trận vector .npy / .npz tải từ Drive về)
-├── app.py                            # Ứng dụng Web Demo viết bằng Streamlit
-├── requirements.txt                  # Danh sách thư viện cần thiết
-└── README.md                         # Tài liệu hướng dẫn dự án
+├── app.py                        # Ứng dụng Streamlit chính (3 Tabs: Đơn lẻ, Song song 4 cột, Benchmark)
+├── requirements.txt              # Danh sách thư viện Python cần cài đặt
+├── README.md                     # Tài liệu hướng dẫn tích hợp & chạy hệ thống
+├── src/
+│   ├── __init__.py
+│   ├── config.py                 # Đường dẫn dữ liệu & bảng đăng ký 4 mô hình (MODEL_REGISTRY)
+│   ├── recommender.py            # Động cơ truy xuất Cosine Similarity, L2-norm, tính Jaccard & Latency
+│   └── ui_components.py          # Movie Cards, badge thể loại trùng khớp, biểu đồ Altair
+├── data/                         # (Git-ignored) Đặt dữ liệu đầu vào & file benchmark từ Drive vào đây
+│   ├── movies_master.csv         # Bắt buộc: 6.096 phim (index cố định 0..6095)
+│   └── benchmark_all_4models.csv # Tùy chọn: Bảng tổng hợp chỉ số để hiển thị ở Tab 3
+└── embeddings/                   # (Git-ignored) Đặt ma trận vector của 4 mô hình vào đây
+    ├── tfidf_matrix.npz          # (6096, 10000) - Sparse CSR matrix
+    ├── doc2vec_embeddings.npy    # (6096, 256)   - Dense float32 matrix
+    ├── bilstm_embeddings.npy     # (6096, 256)   - Dense float32 matrix
+    └── llm_embeddings.npy        # (6096, 384)   - Dense float32 matrix
 ```
 
-## 6. Cách chạy giao diện
+---
 
-Dùng **Python 3.11**. Mở terminal tại thư mục dự án và chạy:
+## 2. Quy chuẩn tích hợp cho từng thành viên
 
-```powershell
-# Tạo môi trường ảo (chỉ cần làm lần đầu)
-py -3.11 -m venv .venv
+Để `app.py` tự động nhận diện và chạy trơn tru tất cả mô hình, đầu ra của các thành viên từ Google Drive (`MovieRec_Shared_Data/Dataset/`) cần tuân thủ đúng tên file và thứ tự dòng (`index 0..N-1`) khớp với `movies_master.csv`:
 
-# Cài các thư viện cần thiết
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+| Thành viên | Vai trò | File bàn giao | Thư mục đích khi chạy Web | Ghi chú tích hợp |
+|---|---|---|---|---|
+| **Bảo** | Tiền xử lý dữ liệu & Doc2Vec / LLM | `movies_master.csv`, `doc2vec_embeddings.npy`, `llm_embeddings.npy` | `data/` và `embeddings/` | `movies_master.csv` cần có các cột: `movie_id`, `title_raw`, `title_clean`, `release_year`, `genres`, `overview`, `split`. |
+| **Danh** | TF-IDF Baseline & Bi-LSTM | `tfidf_matrix.npz`, `bilstm_embeddings.npy` | `embeddings/` | Ma trận có số hàng bằng đúng số dòng của `movies_master.csv`. `recommender.py` tự động chuẩn hóa L2 nếu vector chưa chuẩn hóa. |
+| **Sĩ** | Đánh giá Thực nghiệm | `benchmark_all_4models.csv` | `data/` | Tab 3 tự đọc các cột `model`, `embedding_dim`, `precision_at_5_mean`, `recall_at_5_mean`, `ndcg_at_5_mean`, `mean_jaccard_at_5`, `latency_mean_ms`, `latency_p95_ms`, `offline_indexing_ms`. |
+| **Huy** | Giao diện Streamlit & Tích hợp | `app.py`, `src/*.py`, `README.md` | Gốc dự án | Dùng `@st.cache_data` và `@st.cache_resource` để nạp sẵn RAM; hỗ trợ chạy kể cả khi chỉ mới có 1 vài mô hình trong `embeddings/`. |
 
-# Chạy ứng dụng
-.\.venv\Scripts\python.exe -m streamlit run app.py
+### Nếu muốn thêm mô hình mới
+Chỉ cần bổ sung 1 mục vào `MODEL_REGISTRY` trong `src/config.py` (chỉ rõ `file`, `kind` là `"sparse"` hoặc `"dense"`, `dim`, `description`), `app.py` sẽ tự động hiển thị thêm cột và tùy chọn mới mà không cần sửa code giao diện.
+
+---
+
+## 3. Hướng dẫn cài đặt và chạy thử trên máy (Local)
+
+### Bước 1: Tạo môi trường ảo và cài thư viện
+```bash
+python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# macOS/Linux:
+# source .venv/bin/activate
+
+pip install -r requirements.txt
 ```
 
-Mở địa chỉ `http://localhost:8501` trong trình duyệt. Nếu Streamlit hỏi Email ở lần chạy đầu, để trống rồi nhấn Enter.
+### Bước 2: Tải dữ liệu từ Google Drive chung
+Tải các file sau từ thư mục `MovieRec_Shared_Data/Dataset/` về đúng thư mục trong project:
+- Đặt `movies_master.csv` và `benchmark_all_4models.csv` vào `data/`
+- Đặt `tfidf_matrix.npz`, `doc2vec_embeddings.npy`, `bilstm_embeddings.npy`, `llm_embeddings.npy` vào `embeddings/`
 
-Những lần sau chỉ cần chạy lại lệnh khởi động ứng dụng. Nhấn `Ctrl+C` trong terminal để dừng.
+### Bước 3: Khởi chạy ứng dụng Streamlit
+```bash
+streamlit run app.py
+```
+Mở trình duyệt tại địa chỉ `http://localhost:8501`.
+
+---
+
+## 4. Các tính năng chính trên Giao diện Web
+
+1. **Tab 1 — Gợi ý Đơn lẻ (Single Model Explorer):** Tìm kiếm phim trong danh mục 6.096 phim, chọn 1 trong 4 mô hình, xem Top N Movie Cards kèm điểm Cosine (%), độ trễ phản hồi (ms) và làm nổi bật màu xanh các thể loại trùng khớp với phim gốc.
+2. **Tab 2 — Đối chiếu Song song (4 Mô hình):** Chia 4 cột tương ứng `TF-IDF | Doc2Vec | Bi-LSTM | LLM-MiniLM` cho cùng một phim truy vấn, hiển thị số lượng phim khớp thể loại (`Match: X/5 phim`), Jaccard trung bình và Latency của từng mô hình.
+3. **Tab 3 — Bảng tổng hợp Thực nghiệm (Benchmark Dashboard):** Hiển thị bảng số liệu thực nghiệm trên tập Test (915 phim) cùng biểu đồ cột nhóm so sánh `Precision@5`, `NDCG@5`, `Jaccard@5` và biểu đồ đánh đổi Độ chính xác vs. Độ trễ.
