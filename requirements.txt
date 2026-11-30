@@ -2,3 +2,5 @@ numpy>=1.26,<3
 pandas>=2.2,<3
 streamlit>=1.40,<2
 scikit-learn>=1.4,<2
+scipy>=1.11,<2
+altair>=5.0,<7

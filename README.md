@@ -1,70 +1,58 @@
-# 🎬 Hệ Thống Gợi Ý Phim Dựa Trên Nội Dung Tóm Tắt (Content-Based Movie Recommender)
+# 🎬 Hệ Thống Gợi Ý Phim Dựa Trên Nội Dung (MovieLens 10M + TMDb)
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-Bi--LSTM-EE4C2C?logo=pytorch&logoColor=white)
-![HuggingFace](https://img.shields.io/badge/LLM%20Embedding-all--MiniLM--L6--v2-FFD21E?logo=huggingface&logoColor=black)
-![Gensim](https://img.shields.io/badge/Gensim-Doc2Vec-success)
+![PyTorch](https://img.shields.io/badge/PyTorch-Bi--LSTM%20%2B%20Self--Attention-EE4C2C?logo=pytorch&logoColor=white)
+![HuggingFace](https://img.shields.io/badge/LLM--BGE-BAAI%2Fbge--base--en--v1.5-FFD21E?logo=huggingface&logoColor=black)
+![Gensim](https://img.shields.io/badge/Gensim-Doc2Vec%20PV--DBOW-success)
 ![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-TF--IDF-F7931E?logo=scikit-learn&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-Web%20Demo-FF4B4B?logo=streamlit&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-App%20v2-FF4B4B?logo=streamlit&logoColor=white)
 
-> **Đồ án môn học:** Phân tích nội dung tóm tắt cốt truyện phim để gợi ý **Top 5 phim tương đồng**, đồng thời thực nghiệm đối chiếu chất lượng và thời gian xử lý giữa 4 phương pháp biểu diễn văn bản (**TF-IDF, Doc2Vec, Bi-LSTM, LLM Embedding**) trên tập dữ liệu **MovieLens 1M**.
-> - 📄 **Báo cáo đồ án (Google Docs):** [Xem chi tiết tại đây](https://docs.google.com/document/d/1pzEL7sKUjEBS_7Xv4S2NCTLpbNPovbbQYAVRzs3Jnek/edit?usp=sharing)
-> - 🔗 **Nguồn dữ liệu:** [GroupLens MovieLens](https://grouplens.org/datasets/movielens/) | [MovieLens 1M Dataset](https://grouplens.org/datasets/movielens/1m/)
-
----
-
-## 📌 1. Giới thiệu bài toán
-Hệ thống giải quyết bài toán **Gợi ý dựa trên nội dung (Content-Based Filtering)** thông qua văn bản tóm tắt cốt truyện phim (Plot Overview) nhằm khắc phục vấn đề khởi động lạnh (Cold-Start Problem):
-- **Đầu vào:** Một bộ phim bất kỳ do người dùng chọn từ danh mục MovieLens 1M.
-- **Xử lý:** Biểu diễn nội dung tóm tắt thành vector đặc trưng và tính độ tương đồng **Cosine Similarity** trên toàn bộ kho phim.
-- **Đầu ra:** **Top 5 bộ phim có nội dung tương đồng nhất** (loại trừ phim đầu vào), kèm điểm số tương đồng, nhãn thể loại và thời gian truy xuất (Latency).
+> **Đồ án Khai phá Dữ liệu (Data Mining) — Trường Đại học Nông Lâm TP.HCM (NLU), HK1 2026–2027.**
+> Hệ thống gợi ý Top-5 phim tương đồng dựa trên cốt truyện, siêu dữ liệu sạch và tags chống rò rỉ nhãn (`No Data Leakage`), đối chiếu **4 thế hệ biểu diễn văn bản NLP** (trước và sau **Grid Search**) trên **8.685 phim sạch** từ **MovieLens 10M + TMDb**.
 
 ---
 
-## 🧠 2. Các mô hình biểu diễn văn bản đối chiếu
+## 1. Bốn Thế Hệ Mô Hình NLP & Kết Quả Thực Nghiệm Tập Test (`n = 1,312` phim)
 
-| STT | Phương pháp | Trường phái | Cách thức hoạt động trong dự án |
-| :-: | :--- | :--- | :--- |
-| **1** | **TF-IDF** | Thống kê từ vựng (Baseline) | Biểu diễn vector thưa (10.000 chiều) dựa trên tần suất từ và cụm từ (`ngram_range=(1,2)`). |
-| **2** | **Doc2Vec** | Học biểu diễn không giám sát | Học trực tiếp vector cấp độ đoạn văn (Paragraph Vector - 300 chiều) nắm bắt ngữ cảnh tổng thể. |
-| **3** | **Bi-LSTM** | Mạng hồi quy sâu (PyTorch) | Mạng LSTM hai chiều xử lý chuỗi tuần tự để trích xuất phụ thuộc ngữ cảnh dài trong cốt truyện. |
-| **4** | **LLM Embedding** | Pre-trained Transformer | Sử dụng mô hình `all-MiniLM-L6-v2` tạo vector nhúng ngữ nghĩa sâu (384 chiều). |
+| Mô hình (Tối ưu Grid Search) | Nguồn văn bản | Số chiều | Test P@5 | Strict P@5 | NDCG@5 | User CoLike@5 | ILD@5 | Rare P@5 | Latency |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **TF-IDF Opt** (`ngram=(1,1), sublinear_tf`) | `enriched_clean` | 13.865 (Sparse) | 0.6677 | 0.3645 | 0.6762 | 0.0490 | **0.9122** | 0.4782 | 2.77 ms |
+| **Doc2Vec Opt** (`PV-DBOW, win=10, zero-mean`) | `enriched_clean` | 256 (Dense) | 0.7072 | 0.4015 | 0.7131 | 0.0433 | 0.7244 | 0.5578 | 2.11 ms |
+| **Bi-LSTM Opt** (`GloVe + Self-Attn + EarlyStop`) | `enriched_raw` | 256 (Dense) | **0.8258** | **0.5370** | **0.8265** | 0.0359 | 0.1435 | **0.7273** | **1.01 ms** |
+| **LLM-BGE Opt** (`BAAI/bge-base-en-v1.5`, 3-view) | `0.50 Ov + 0.25 Meta + 0.25 Tag` | 768 (Dense) | 0.7703 | 0.4655 | 0.7757 | **0.0495** | 0.7270 | 0.6920 | 2.34 ms |
 
----
-
-## 📊 3. Tập dữ liệu & Quy trình tiền xử lý
-
-- **Nguồn dữ liệu:** [MovieLens 1M](https://grouplens.org/datasets/movielens/1m/) (`movies.dat`, `ratings.dat`, `users.dat`) kết hợp trường tóm tắt cốt truyện (`overview`) từ **TMDb / Kaggle**.
-- **Quy trình tiền xử lý (Chống Data Leakage):**
-  1. Đọc dữ liệu MovieLens 1M (phân tách `::`, bảng mã `latin-1`) và ánh xạ tóm tắt phim từ TMDb (thu được **2.353 phim** hợp lệ có tóm tắt $\ge 20$ từ).
-  2. Chuẩn bị 2 định dạng văn bản: `raw_text` (cho Bi-LSTM, LLM) và `clean_text` (loại bỏ stopwords, ký tự đặc biệt cho TF-IDF, Doc2Vec). Tuyệt đối không đưa nhãn thể loại vào văn bản đầu vào.
-  3. Chia dữ liệu theo tỷ lệ **70% Train – 15% Validation – 15% Test** bằng `MultilabelStratifiedShuffleSplit`.
-  4. Chỉ học từ điển và trọng số trên tập **Train (70%)**, sau đó trích xuất vector chuẩn hóa L2 để tính Cosine Similarity.
+- **Bi-LSTM Opt** dẫn đầu về độ chính xác thể loại (`P@5 = 0.8258`, `Lift = 1.92x`) và độ trễ truy vấn (`1.01 ms`).
+- **LLM-BGE Opt** dẫn đầu về sự đồng thuận hành vi người dùng thực tế (`User CoLike@5 = 0.0495` đối soát từ `4,400,056` lượt thích `>= 4.0 sao`), giữ độ đa dạng cao (`ILD@5 = 0.7270`) và đạt ít lỗi trượt hoàn toàn nhất (`31 / 1,312` phim).
 
 ---
 
-## 📏 4. Độ đo đánh giá (Evaluation Metrics)
-
-Đánh giá độc lập trên tập **Test (15%)**:
-- **Quy ước liên quan (Ground Truth):** Phim gợi ý được tính là liên quan ($r_i = 1$) nếu có **chung ít nhất 1 thể loại** với phim truy vấn.
-- **Chỉ số đo lường tại Top 5:** `Precision@5`, `Recall@5`, `NDCG@5` và `Latency (ms)`.
-
----
-
-## 🗂️ 5. Cấu trúc thư mục dự án
+## 2. Cấu trúc Thư mục (Nhánh `feat/v2-gridsearch-app`)
 
 ```text
-movielens-1m-recommender/
-├── notebooks/                        # Sổ tay thực nghiệm trên Google Colab
-│   ├── 01_eda_and_preprocess.ipynb   # Bước 1: Ghép dữ liệu MovieLens 1M + TMDb & Tiền xử lý
-│   ├── 02_tfidf_and_doc2vec.ipynb    # Bước 2A: Huấn luyện & trích xuất TF-IDF, Doc2Vec
-│   ├── 03_bilstm_and_llm.ipynb       # Bước 2B: Huấn luyện Bi-LSTM & trích xuất LLM Embedding
-│   └── 04_evaluation.ipynb           # Bước 3: Tính Precision@5, Recall@5, NDCG@5 & Biểu đồ
-├── src/                              # Module xử lý hệ thống
-│   ├── evaluate.py                   # Hàm tính độ đo đánh giá
-│   └── recommender.py                # Engine truy xuất Top 5 phim bằng Cosine Similarity
-├── data/                             # Dữ liệu MovieLens 1M & catalog đã làm sạch
-├── embeddings/                       # Ma trận vector (.npy / .npz)
-├── app.py                            # Ứng dụng Web Demo (Streamlit)
-├── requirements.txt                  # Thư viện cần thiết
-└── README.md                         # Tài liệu hướng dẫn dự án
+cmu-movie-recommender/
+├── app.py                              # Ứng dụng Streamlit v2 (hỗ trợ cả Opt và Base)
+├── src/
+│   ├── config.py                       # Cấu hình đường dẫn data_v2/, embeddings_v2/, charts_v2/
+│   ├── recommender.py                  # Động cơ Cosine Similarity, L2-norm, Strict Match & Latency
+│   └── ui_components.py                # Movie Cards, badge thể loại trùng, Metadata/Tags & Altair Charts
+├── docs/                               # (Git-ignored) Báo cáo Word, Slide & Q&A — lưu trên Drive 06_reports/
+├── data_v2/                            # (Git-ignored) movies_clean_master.csv (8,685) & file Test CSV
+├── embeddings_v2/                      # (Git-ignored) 8 ma trận vector Opt & Base (.npz / .npy)
+└── charts_v2/                          # (Git-ignored) Các biểu đồ fig01–fig05 & ảnh chụp demo
+```
+
+---
+
+## 3. Hướng Dẫn Chạy Ứng Dụng Local
+
+```powershell
+# 1. Kích hoạt môi trường ảo & cài thư viện (nếu chưa cài)
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# 2. Đảm bảo đã tải đủ file vào data_v2/, embeddings_v2/ và charts_v2/ từ Drive chung
+# 3. Khởi chạy ứng dụng Streamlit v2
+streamlit run app.py
+```
+
+Mở trình duyệt tại `http://localhost:8501`. Trên thanh Sidebar, bạn có thể tìm kiếm trong danh mục `8.685` phim, chuyển đổi giữa phiên bản **Grid Search Tối ưu (Khuyên dùng)** hoặc **Baseline** và đối chiếu trực tiếp 4 mô hình ở **Tab 2** được sắp xếp thẳng hàng theo từng thứ hạng **TOP #1 – TOP #N**.
