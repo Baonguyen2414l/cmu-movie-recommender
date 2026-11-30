@@ -1,4 +1,4 @@
-"""Unified multi-model content-based recommendation engine."""
+"""Động cơ gợi ý phim dựa trên nội dung cho 4 thế hệ mô hình NLP (v2)."""
 
 import time
 from pathlib import Path
@@ -9,7 +9,7 @@ import pandas as pd
 from scipy import sparse
 from sklearn.preprocessing import normalize
 
-from src.config import MODEL_REGISTRY, MOVIES_MASTER_PATH
+from src.config import MOVIES_MASTER_PATH, get_registry
 
 
 def parse_genres(genres_str: Any) -> list[str]:
@@ -20,12 +20,15 @@ def parse_genres(genres_str: Any) -> list[str]:
 
 
 def load_movies_catalog(path: Path = MOVIES_MASTER_PATH) -> pd.DataFrame:
-    # Đọc tệp movies_master.csv, chuẩn hóa các cột hiển thị và giữ nguyên index 0..N-1.
+    # Đọc tệp movies_clean_master.csv (8.685 phim), xử lý giá trị thiếu và giữ nguyên index 0..N-1.
     df = pd.read_csv(path).reset_index(drop=True)
+    df["title_raw"] = df["title_raw"].fillna("").astype(str)
     df["title_clean"] = df["title_clean"].fillna(df["title_raw"]).astype(str)
-    df["title_raw"] = df["title_raw"].fillna(df["title_clean"]).astype(str)
     df["genres"] = df["genres"].fillna("").astype(str)
-    df["overview"] = df["overview"].fillna(df["raw_text"]).fillna("").astype(str)
+    df["overview"] = df["overview"].fillna(df.get("overview_raw", "")).fillna("").astype(str)
+    df["meta_text"] = df["meta_text"].fillna("").astype(str)
+    df["clean_tags_text"] = df["clean_tags_text"].fillna("").astype(str)
+    df["split"] = df["split"].fillna("").astype(str)
     df["release_year"] = pd.to_numeric(df["release_year"], errors="coerce").fillna(0).astype(int)
     df["genre_list"] = df["genres"].apply(parse_genres)
     df["display_label"] = df.apply(
@@ -33,6 +36,18 @@ def load_movies_catalog(path: Path = MOVIES_MASTER_PATH) -> pd.DataFrame:
         axis=1,
     )
     return df
+
+
+def find_default_movie_index(
+    df: pd.DataFrame,
+    preferred_titles: tuple[str, ...] = ("Jumanji (1995)", "Toy Story (1995)"),
+) -> int:
+    # Tìm chỉ số dòng của phim mặc định theo display_label hoặc title_raw để không phụ thuộc số dòng cứng.
+    for title in preferred_titles:
+        match = df.index[(df["display_label"] == title) | (df["title_raw"] == title)].tolist()
+        if match:
+            return int(match[0])
+    return 0
 
 
 def _l2_normalize_dense(matrix: np.ndarray) -> np.ndarray:
@@ -43,9 +58,10 @@ def _l2_normalize_dense(matrix: np.ndarray) -> np.ndarray:
     return mat / norms
 
 
-def load_model_matrix(model_name: str) -> Any:
-    # Nạp ma trận vector nhúng của một mô hình (thưa .npz hoặc đặc .npy) và đảm bảo chuẩn hóa L2.
-    cfg = MODEL_REGISTRY[model_name]
+def load_model_matrix(model_name: str, mode: str = "opt") -> Any:
+    # Nạp ma trận vector nhúng của một mô hình theo chế độ (opt/base) và đảm bảo chuẩn hóa L2.
+    registry = get_registry(mode)
+    cfg = registry[model_name]
     file_path = cfg["file"]
     if not file_path.exists():
         raise FileNotFoundError(f"Không tìm thấy ma trận của mô hình {model_name}: {file_path}")
@@ -58,33 +74,34 @@ def load_model_matrix(model_name: str) -> Any:
     return _l2_normalize_dense(mat)
 
 
-def load_all_matrices() -> dict[str, Any]:
-    # Nạp toàn bộ các ma trận mô hình hiện có trên đĩa vào bộ nhớ.
+def load_all_matrices(mode: str = "opt") -> dict[str, Any]:
+    # Nạp toàn bộ các ma trận mô hình hiện có trên đĩa cho chế độ đã chọn (opt hoặc base).
+    registry = get_registry(mode)
     matrices: dict[str, Any] = {}
-    for model_name, cfg in MODEL_REGISTRY.items():
+    for model_name, cfg in registry.items():
         if cfg["file"].exists():
-            matrices[model_name] = load_model_matrix(model_name)
+            matrices[model_name] = load_model_matrix(model_name, mode=mode)
     return matrices
 
 
-def compute_genre_overlap(query_genres: list[str], candidate_genres: list[str]) -> tuple[list[str], float, bool]:
-    # Tính danh sách thể loại trùng khớp, chỉ số Jaccard và cờ khớp ít nhất 1 thể loại.
+def compute_genre_overlap(query_genres: list[str], candidate_genres: list[str]) -> tuple[list[str], float, bool, bool]:
+    # Tính danh sách thể loại trùng, hệ số Jaccard, cờ khớp >= 1 thể loại và cờ Strict Match (Jaccard >= 0.5).
     q_set = set(query_genres)
     c_set = set(candidate_genres)
     matched = [g for g in candidate_genres if g in q_set]
     union_size = len(q_set | c_set)
     jaccard = len(q_set & c_set) / union_size if union_size > 0 else 0.0
-    return matched, jaccard, len(matched) > 0
+    return matched, jaccard, len(matched) > 0, jaccard >= 0.5
 
 
 def recommend_by_model(
     movie_index: int,
     df: pd.DataFrame,
     matrices: dict[str, Any],
-    model_name: str = "TF-IDF",
+    model_name: str = "TF-IDF Opt",
     top_n: int = 5,
 ) -> tuple[pd.DataFrame, float]:
-    # Truy xuất Top N phim tương đồng nhất theo Cosine Similarity và đo độ trễ trực tuyến (ms).
+    # Truy xuất Top N phim tương đồng nhất theo Cosine Similarity và đo thời gian phản hồi trực tuyến (ms).
     if model_name not in matrices:
         raise ValueError(f"Mô hình '{model_name}' chưa được nạp.")
     if not (0 <= movie_index < len(df)):
@@ -111,8 +128,8 @@ def recommend_by_model(
     rows = []
     for rank, idx in enumerate(top_indices, start=1):
         row = df.iloc[idx]
-        matched, jaccard, is_match = compute_genre_overlap(query_genres, row["genre_list"])
-        sim_score = float(np.clip(scores[idx], 0.0, 1.0))
+        matched, jaccard, is_match, is_strict = compute_genre_overlap(query_genres, row["genre_list"])
+        sim_score = float(np.clip(scores[idx], -1.0, 1.0))
         rows.append(
             {
                 "rank": rank,
@@ -125,10 +142,13 @@ def recommend_by_model(
                 "genre_list": row["genre_list"],
                 "matched_genres": matched,
                 "is_genre_match": is_match,
+                "is_strict_match": is_strict,
                 "jaccard": jaccard,
                 "similarity": sim_score,
                 "similarity_pct": sim_score * 100.0,
                 "overview": row["overview"],
+                "meta_text": row["meta_text"],
+                "clean_tags_text": row["clean_tags_text"],
             }
         )
 
@@ -141,7 +161,7 @@ def recommend_all_models(
     matrices: dict[str, Any],
     top_n: int = 5,
 ) -> dict[str, tuple[pd.DataFrame, float]]:
-    # Chạy gợi ý song song trên tất cả các mô hình đã nạp để phục vụ so sánh đối chiếu.
+    # Chạy gợi ý song song trên tất cả mô hình đã nạp để hiển thị đối chiếu 4 cột.
     results: dict[str, tuple[pd.DataFrame, float]] = {}
     for model_name in matrices:
         results[model_name] = recommend_by_model(

@@ -223,6 +223,15 @@ __marimo__/
 !/data/.gitkeep
 /embeddings/*
 !/embeddings/.gitkeep
+/data_v2/*
+!/data_v2/.gitkeep
+/embeddings_v2/*
+!/embeddings_v2/.gitkeep
+/charts_v2/*
+!/charts_v2/.gitkeep
+/docs/
+*.docx
+*.pptx
 *.csv
 *.parquet
 *.npy
